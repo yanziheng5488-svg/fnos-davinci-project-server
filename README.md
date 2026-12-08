@@ -108,4 +108,4 @@ fnpack build              # 用已导入的开发者证书签名
 
 ## 许可证
 
-[MIT](LICENSE)。`app/ui/vendor/` 下的第三方库沿用各自的许可证。
+[GPL-3.0](LICENSE)。任何人可以自由使用、修改和分发本项目，但分发时必须同样以 GPL-3.0 开源，并保留版权与许可声明。`app/ui/vendor/` 下的第三方库（pg8000、scramp、asn1crypto、python-dateutil、six）沿用各自的许可证，均与 GPL-3.0 兼容。
