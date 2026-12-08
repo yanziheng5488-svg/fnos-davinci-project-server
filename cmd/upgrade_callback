@@ -1,0 +1,7 @@
+#!/bin/bash
+
+### This script is called after the user upgrades the application.
+### 升级会重新释放应用文件，.env 需要重新生成。
+
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+. "${SCRIPT_DIR}/render_env.sh"

@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>达芬奇项目服务器</title>
+  <link rel="stylesheet" href="/app/davinci-project-server/style.css">
+</head>
+<body>
+<header>
+  <div>
+    <h1>达芬奇项目服务器 <span class="sub">DaVinci Resolve Project Server</span></h1>
+  </div>
+  <div class="user">当前用户：<b id="user"></b></div>
+</header>
+
+<main>
+  <section>
+    <div class="grid" id="stats"></div>
+  </section>
+
+  <section>
+    <h2>在达芬奇中连接</h2>
+    <div class="card guide" id="guide"></div>
+  </section>
+
+  <section>
+    <h2>
+      项目库 <span class="hint" id="db-count"></span>
+      <span class="spacer"></span>
+      <button class="primary" id="btn-new-db">新建项目库</button>
+    </h2>
+    <div class="card">
+      <table>
+        <thead>
+          <tr>
+            <th>名称</th><th>大小</th><th>项目</th><th>最近修改</th><th>可访问</th><th>状态</th><th class="right">操作</th>
+          </tr>
+        </thead>
+        <tbody id="databases"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section>
+    <h2>
+      用户 <span class="hint" id="users-hint"></span>
+      <span class="spacer"></span>
+      <button id="btn-sync-users">立即同步飞牛账号</button>
+    </h2>
+    <div class="card" id="users-card">
+      <table>
+        <thead>
+          <tr><th>飞牛账号</th><th>数据库账号</th><th>达芬奇连接</th><th>访问限制</th></tr>
+        </thead>
+        <tbody id="users"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section>
+    <h2>
+      备份 <span class="hint" id="backup-hint"></span>
+      <span class="spacer"></span>
+      <button id="btn-backup">立即备份全部项目库</button>
+    </h2>
+    <div class="card">
+      <table>
+        <thead>
+          <tr><th>项目库</th><th>备份时间</th><th>大小</th><th class="right">操作</th></tr>
+        </thead>
+        <tbody id="backups"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section id="settings">
+    <h2>设置</h2>
+    <div class="card" style="padding: 4px 16px 16px;">
+      <label>修改数据库密码（达芬奇登录密码，修改后立即生效）</label>
+      <div class="row">
+        <input type="password" id="pw1" placeholder="新密码（至少 6 位）" autocomplete="new-password" style="max-width:280px">
+        <input type="password" id="pw2" placeholder="再次输入" autocomplete="new-password" style="max-width:280px">
+        <button id="btn-password">保存密码</button>
+      </div>
+      <div class="hint" style="color: var(--muted); font-size: 12px; margin-top: 6px;">
+        支持字母、数字及 . _ @ # % ^ ! &amp; * + = ~ ? : ; / | -。修改后请重新连接达芬奇。
+      </div>
+    </div>
+  </section>
+
+  <footer>数据存储在本机，页面通过飞牛统一网关访问</footer>
+</main>
+
+<div class="modal-mask hidden" id="modal"></div>
+<div class="toast" id="toast"></div>
+<script src="/app/davinci-project-server/app.js"></script>
+</body>
+</html>

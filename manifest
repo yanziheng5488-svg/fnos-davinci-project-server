@@ -1,0 +1,17 @@
+appname      = davinci-project-server
+version      = 1.4.3
+display_name = 达芬奇项目服务器
+desc         = 为 DaVinci Resolve 提供网络项目库（Project Server）的管理应用。基于 PostgreSQL 17，多台达芬奇工作站可共用同一个项目库；数据库端口固定为 5432，只监听本机局域网 IP；内置每日自动备份；提供飞牛内的管理页面，可管理项目库、浏览项目、下载备份；成员可直接用飞牛用户名和密码登录达芬奇；可按项目库设置可访问的成员，也可禁止指定账号访问。
+source       = thirdparty
+platform     = all
+maintainer   = your-name
+distributor  = your-name
+
+os_min_version = 1.2.1102
+
+desktop_uidir = ui
+desktop_applaunchname = davinci-project-server.main
+
+ctl_stop = true
+checkport = false
+disable_authorization_path = true

@@ -1,0 +1,74 @@
+services:
+  db:
+    image: postgres:17
+    container_name: davinci-project-server-db
+    restart: unless-stopped
+    network_mode: host
+    entrypoint: ["/bin/bash", "/run/davinci-app/db-entrypoint.sh"]
+    environment:
+      POSTGRES_USER: postgres
+      TZ: ${TRIM_SYS_TIMEZONE}
+      DAVINCI_CONF_DIR: /run/davinci-conf
+      DAVINCI_RUN_DIR: /run/davinci-run
+    volumes:
+      - "${TRIM_PKGVAR}/postgres:/var/lib/postgresql/data"
+      - "${TRIM_PKGVAR}/conf:/run/davinci-conf:ro"
+      - "${TRIM_PKGVAR}/run:/run/davinci-run"
+      - "${TRIM_APPDEST}/docker/scripts:/run/davinci-app:ro"
+      - "/etc:/host/etc:ro"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -h \"$(cat /run/davinci-run/bind_ip 2>/dev/null)\""]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+  backup:
+    image: prodrigestivill/postgres-backup-local:17
+    container_name: davinci-project-server-backup
+    restart: unless-stopped
+    network_mode: host
+    entrypoint: ["/bin/bash", "/run/davinci-app/backup-entrypoint.sh"]
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_DB: ""
+      SCHEDULE: "@daily"
+      BACKUP_KEEP_DAYS: 7
+      BACKUP_KEEP_WEEKS: 4
+      BACKUP_KEEP_MONTHS: 6
+      BACKUP_DIR: /backups
+      BACKUP_ON_START: "TRUE"
+      HEALTHCHECK_PORT: "45432"
+      TZ: ${TRIM_SYS_TIMEZONE}
+      DAVINCI_RUN_DIR: /run/davinci-run
+    volumes:
+      - "${TRIM_PKGVAR}/backups:/backups"
+      - "${TRIM_PKGVAR}/conf:/run/davinci-conf:ro"
+      - "${TRIM_PKGVAR}/run:/run/davinci-run"
+      - "${TRIM_APPDEST}/docker/scripts:/run/davinci-app:ro"
+
+  ui:
+    image: python:3.12-slim
+    container_name: davinci-project-server-ui
+    restart: unless-stopped
+    command: ["python3", "/app/target/ui/server.py"]
+    environment:
+      TZ: ${TRIM_SYS_TIMEZONE}
+      DAVINCI_CONF_DIR: /run/davinci-conf
+      DAVINCI_RUN_DIR: /run/davinci-run
+      DAVINCI_BACKUP_DIR: /backups
+      DAVINCI_SOCKET: /app/target/app.sock
+      DAVINCI_PREFIX: /app/davinci-project-server
+      PYTHONDONTWRITEBYTECODE: "1"
+    volumes:
+      - "${TRIM_APPDEST}:/app/target"
+      - "${TRIM_PKGVAR}/conf:/run/davinci-conf"
+      - "${TRIM_PKGVAR}/run:/run/davinci-run"
+      - "${TRIM_PKGVAR}/backups:/backups:ro"
+      - "/etc:/host/etc:ro"
+    depends_on:
+      db:
+        condition: service_healthy

@@ -1,0 +1,19 @@
+# build outputs
+*.fpk
+
+# python
+__pycache__/
+*.pyc
+
+# macOS / editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+
+# local secrets — never commit
+*.key
+*.csr
+*.crt
+*.pem
+.env

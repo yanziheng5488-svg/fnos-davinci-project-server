@@ -1,0 +1,12 @@
+pg8000/__init__.py,sha256=Hb3leYk_upVBg4y8cmpyWXTCe_NbfR1yjKaHgMVO-UQ,4858
+pg8000/converters.py,sha256=Hq6-vEXNN935_6vbKvySJpsqLJXxkJkhvPwG2FjeTEY,19291
+pg8000/core.py,sha256=omLIQgbZjvMraDwPeWaj1OCrsL0pVso2X63ZZVKAg-8,28273
+pg8000/dbapi.py,sha256=HMgVqDFMbSgNeCDALnsqXBXhwTDj7XC_x4ic20hAZdo,32476
+pg8000/exceptions.py,sha256=uoyZneepE0SlNswppj1GVZ1ZvfKWIue11vPMLJvLGVg,857
+pg8000/legacy.py,sha256=kwDW3-m0E4JsTUmwvZr5NynH2e1LswVNTwxGtYGeyuc,26155
+pg8000/native.py,sha256=L345eRsisryhbUpiNEL-cxhCzZPeZ9Nzy90WUUpJPuE,9971
+pg8000/types.py,sha256=G4AI1gD3j4we-91pI8WdrRs4m9m96OJLfjE1Z_EmpAU,8648
+pg8000-1.31.8.dist-info/METADATA,sha256=A-ubPIy4z_848creUJiR1GvnyUsazmbwkxpOmkfYDBc,88495
+pg8000-1.31.8.dist-info/WHEEL,sha256=2iZrJkDIkeDh0k9SikKMqFuRP-ua6mb4Ir1AsER4BEw,87
+pg8000-1.31.8.dist-info/licenses/LICENSE,sha256=9j4AHZihv_el7TfYfj7O4jmXmwC5F2rMjOqDOPO9BSM,1541
+pg8000-1.31.8.dist-info/RECORD,,

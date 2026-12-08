@@ -1,0 +1,6 @@
+#!/bin/bash
+
+### This script is called before the user installs the application.
+### 注意：此阶段应用目录（TRIM_APPDEST）尚未创建，无法写入文件，配置统一在 install_callback 生成。
+
+exit 0

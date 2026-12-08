@@ -1,0 +1,8 @@
+{
+    "defaults":
+    {
+        "run-as": "package"
+    },
+    "username": "docker-davinci-project-server",
+    "groupname": "docker-davinci-project-server"
+}

@@ -1,0 +1,15 @@
+{
+  ".url": {
+    "davinci-project-server.main": {
+      "title": "达芬奇项目服务器",
+      "icon": "images/icon_{0}.png",
+      "type": "iframe",
+      "protocol": "",
+      "gatewayPrefix": "/app/davinci-project-server",
+      "gatewaySocket": "app.sock",
+      "url": "/app/davinci-project-server",
+      "allUsers": false,
+      "control": { "accessPerm": "readonly" }
+    }
+  }
+}
