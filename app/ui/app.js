@@ -50,7 +50,11 @@
       body: body ? JSON.stringify(body) : undefined
     }).then(function (res) {
       return res.json().catch(function () { return {}; }).then(function (data) {
-        if (!res.ok) throw new Error(data.error || ("请求失败 " + res.status));
+        if (!res.ok) {
+          var err = new Error(data.error || ("请求失败 " + res.status));
+          err.initializing = !!data.initializing;
+          throw err;
+        }
         return data;
       });
     });
@@ -342,12 +346,23 @@
   }
 
   /* ---------- 汇总刷新 ---------- */
+  var initTimer = null;
   function refreshAll() {
     return api("GET", "databases").then(function (data) {
       renderDatabases(data);
       return api("GET", "status");
     }).then(renderStats).catch(function (e) {
       var s = { online: false, error: e.message, address: null, port: 5432, username: "postgres" };
+      if (e.initializing) {
+        // 刚安装或刚启动：权限表还在创建中，提示并自动重试
+        s.address = window.location.hostname;
+        renderStats(s);
+        $("databases").innerHTML = "<tr><td colspan='7' class='empty'>" + esc(e.message) + "</td></tr>";
+        if (!initTimer) {
+          initTimer = setTimeout(function () { initTimer = null; refreshAll(); }, 3000);
+        }
+        return;
+      }
       renderStats(s);
       $("databases").innerHTML = "<tr><td colspan='7' class='empty'>" + esc(e.message) + "</td></tr>";
     }).then(function () {

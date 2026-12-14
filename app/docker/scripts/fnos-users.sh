@@ -127,7 +127,8 @@ if [ "${1:-}" = "loop" ]; then
     # 后台循环：同步账号与权限、移交对象归属；管理页面可通过请求文件触发立即同步
     prepare_pam || exit 0
     auth_ready=0
-    while sleep "${POLL_SECONDS}"; do
+    # 数据库一就绪就先同步一次（创建权限表），之后按间隔循环；管理页面可通过请求文件触发立即同步
+    while :; do
         rm -f "${DAVINCI_RUN_DIR}/users.sync.request"
         # 代理在应用启动后才安装时，需要补一次认证配置
         if [ "${auth_ready}" = 0 ] && ${AUTH_CLIENT} ping >/dev/null 2>&1; then
@@ -135,5 +136,6 @@ if [ "${1:-}" = "loop" ]; then
             auth_ready=1
         fi
         sync_users || true
+        sleep "${POLL_SECONDS}"
     done
 fi

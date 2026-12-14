@@ -126,6 +126,9 @@ class ApiError(Exception):
         self.status, self.message = status, message
 
 
+INITIALIZING_MESSAGE = "数据库刚刚启动，正在创建权限表，通常一分钟内完成，页面会自动刷新。"
+
+
 def require_admin(user):
     if not user["isAdmin"]:
         raise ApiError(403, "此操作需要飞牛管理员权限")
@@ -750,6 +753,11 @@ class Handler(BaseHTTPRequestHandler):
         except (BrokenPipeError, ConnectionResetError):
             pass
         except Exception as exc:  # noqa: BLE001
+            text = str(exc)
+            if 'relation "dps_' in text and "does not exist" in text:
+                # 全新安装后的头几十秒内权限表还没建好（后台任务正在创建），不是故障
+                self.send_json(503, {"error": INITIALIZING_MESSAGE, "initializing": True})
+                return
             log("error:", traceback.format_exc())
             try:
                 self.send_json(500, {"error": "服务器内部错误：%s" % exc})
