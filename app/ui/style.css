@@ -67,11 +67,18 @@ section h2 .spacer { flex: 1; }
 }
 
 .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; }
-.stat { padding: 14px 16px; }
+.stat { padding: 14px 16px; min-width: 0; }
 .stat .label { color: var(--muted); font-size: 12px; }
 .stat .value { font-size: 22px; font-weight: 600; margin-top: 2px; word-break: break-all; }
 .stat .value.small { font-size: 15px; font-weight: 500; }
-.stat .value.nowrap { font-size: 19px; white-space: nowrap; }
+/* 地址与端口：宽度够时保持一行；放不下时允许缩小并在窄屏下折行，绝不溢出卡片 */
+.stat .value.nowrap { font-size: 17px; white-space: nowrap; overflow-x: auto; }
+@media (max-width: 760px) {
+  .grid { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+  .stat { padding: 12px 14px; }
+  .stat .value { font-size: 19px; }
+  .stat .value.nowrap { white-space: normal; word-break: break-all; font-size: 15px; overflow: visible; }
+}
 .stat .note { color: var(--muted); font-size: 12px; margin-top: 2px; }
 
 .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--ok); margin-right: 6px; }

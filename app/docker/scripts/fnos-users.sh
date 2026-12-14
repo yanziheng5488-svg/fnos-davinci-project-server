@@ -2,24 +2,19 @@
 # 飞牛账号接入：让用户用「飞牛用户名 + 飞牛密码」直接登录达芬奇。
 #
 # 原理：
-#   PostgreSQL 的 PAM 认证 -> pam_unix -> 用飞牛系统账号校验密码。
-#   飞牛的密码文件只有管理员可读，因此这里把它复制一份到容器内，
-#   仅数据库运行用户可读（0400），原件只读挂载、不会被修改。
+#   PostgreSQL 的 PAM 认证 -> pam_exec 调用 auth-client.pl ->
+#   通过 Unix Socket 询问宿主机上的「账号校验代理」（authd.py）。
+#   代理在宿主机上用系统 PAM 校验密码。容器里不挂载、也看不到
+#   宿主机的 /etc 和密码文件，只拿到“对/不对”的结果。
 #
-# 同时为每个飞牛普通账号（主用户组为 Users，或属于 Users 组）
-# 自动创建同名数据库角色，达芬奇用这个角色名识别用户。
+# 同时为每个飞牛普通账号自动创建同名数据库角色，达芬奇用这个角色名识别用户。
 
-HOST_ETC="${DAVINCI_HOST_ETC:-/host/etc}"  # 宿主 /etc 的只读挂载（按目录挂载，文件被替换后仍能读到最新内容）
 DATA_DIR="${PGDATA:-/var/lib/postgresql/data}"
 PAM_SERVICE="postgresql"
+AUTH_CLIENT="perl /run/davinci-app/auth-client.pl"
 HBA_MARK_BEGIN="# >>> davinci-project-server managed >>>"
 HBA_MARK_END="# <<< davinci-project-server <<<"
-if [ ! -f /tmp/passwd.base ]; then
-    cp /etc/passwd /tmp/passwd.base
-    cp /etc/group /tmp/group.base
-fi
 POLL_SECONDS="${DAVINCI_USER_SYNC_INTERVAL:-10}"
-REFRESH_SECONDS=60
 
 log() { echo "[davinci-project-server users] $*"; }
 
@@ -30,41 +25,19 @@ psql_admin() {
 quote_ident() { printf '"%s"' "$(printf '%s' "$1" | sed 's/"/""/g')"; }
 quote_literal() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/''/g")"; }
 
-# 合并飞牛的系统用户/组到容器（同名条目保留容器自身的，例如 postgres）
-merge_file() {  # $1=容器原文件副本 $2=飞牛文件 $3=目标
-    awk -F: 'NR==FNR { seen[$1] = 1; next } !($1 in seen)' "$1" "$2" >> "$3"
-}
-
+# 配置 PostgreSQL 使用的 PAM 服务：把密码交给 auth-client.pl 校验
 prepare_pam() {
-    [ -f "${HOST_ETC}/passwd" ] && [ -f "${HOST_ETC}/shadow" ] || {
-        log "未挂载飞牛用户文件，跳过飞牛账号接入"
-        return 1
-    }
-    printf 'auth required pam_unix.so\naccount required pam_unix.so\n' > "/etc/pam.d/${PAM_SERVICE}"
+    mkdir -p /etc/pam.d
+    printf 'auth required pam_exec.so expose_authtok /usr/bin/perl /run/davinci-app/auth-client.pl verify\naccount required pam_permit.so\n' \
+        > "/etc/pam.d/${PAM_SERVICE}"
     chmod 644 "/etc/pam.d/${PAM_SERVICE}"
-    merge_accounts
+    if ${AUTH_CLIENT} ping >/dev/null 2>&1; then
+        log "已启用飞牛账号登录：密码由宿主机上的账号校验代理验证"
+    else
+        log "提示：宿主机上未运行账号校验代理，飞牛账号暂时无法登录（管理员账号 postgres 不受影响）。"
+        log "启用方法见项目说明：sudo bash install-authd.sh"
+    fi
     return 0
-}
-
-# 把飞牛的系统用户/组合并进容器（同名条目保留容器自身的，例如 postgres）
-# 先写临时文件再整体替换，避免登录过程中读到写了一半的文件
-merge_accounts() {
-    [ -f "${HOST_ETC}/passwd" ] && [ -f "${HOST_ETC}/group" ] || return 0
-    local pw gr
-    pw=$(mktemp) && gr=$(mktemp) || return 0
-    cat /tmp/passwd.base > "${pw}"
-    cat /tmp/group.base > "${gr}"
-    merge_file /tmp/passwd.base "${HOST_ETC}/passwd" "${pw}"
-    merge_file /tmp/group.base "${HOST_ETC}/group" "${gr}"
-    chmod 644 "${pw}" "${gr}"
-    mv -f "${pw}" /etc/passwd
-    mv -f "${gr}" /etc/group
-    refresh_shadow
-}
-
-refresh_shadow() {
-    install -o postgres -g postgres -m 400 "${HOST_ETC}/shadow" /etc/shadow.tmp 2>/dev/null \
-        && mv -f /etc/shadow.tmp /etc/shadow
 }
 
 # pg_hba.conf：postgres 角色仍用密码（管理页面、备份使用）；
@@ -102,19 +75,9 @@ ensure_hba() {
         && log "已启用飞牛账号登录规则（数据库访问规则已更新）"
 }
 
-# 列出飞牛普通账号（每行一个用户名）
+# 列出飞牛普通账号（每行一个用户名）：由宿主机上的账号校验代理提供
 list_fnos_users() {
-    [ -f "${HOST_ETC}/group" ] && [ -f "${HOST_ETC}/passwd" ] || return 0
-    awk -F: '
-        FNR == NR {
-            if ($1 == "Users") { users_gid = $3; n = split($4, m, ","); for (i = 1; i <= n; i++) members[m[i]] = 1 }
-            next
-        }
-        $4 == users_gid || ($1 in members) { print $1 }' "${HOST_ETC}/group" "${HOST_ETC}/passwd" | sort -u
-}
-
-psql_db() {  # $1=数据库 其余=psql 参数（以 postgres 身份经本地套接字连接）
-    psql -U postgres -h /var/run/postgresql -d "$1" -q -t -A "$@"
+    ${AUTH_CLIENT} list 2>/dev/null
 }
 
 ownership_pass() {
@@ -161,11 +124,16 @@ sync_users() {
 }
 
 if [ "${1:-}" = "loop" ]; then
-    # 后台循环：刷新飞牛账号文件、同步账号与权限、移交对象归属；管理页面可通过请求文件触发立即同步
+    # 后台循环：同步账号与权限、移交对象归属；管理页面可通过请求文件触发立即同步
     prepare_pam || exit 0
+    auth_ready=0
     while sleep "${POLL_SECONDS}"; do
         rm -f "${DAVINCI_RUN_DIR}/users.sync.request"
-        merge_accounts
+        # 代理在应用启动后才安装时，需要补一次认证配置
+        if [ "${auth_ready}" = 0 ] && ${AUTH_CLIENT} ping >/dev/null 2>&1; then
+            prepare_pam
+            auth_ready=1
+        fi
         sync_users || true
     done
 fi

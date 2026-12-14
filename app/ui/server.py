@@ -347,7 +347,7 @@ def list_backups():
     try:
         entries = sorted(last_dir.iterdir(), key=lambda p: p.stat().st_mtime, reverse=True)
     except OSError:
-        return items
+        entries = []  # 还没有自动备份过：继续检查用户放进备份目录根部的文件
     for path in entries:
         if not path.is_file() or path.is_symlink() or not path.name.endswith(".sql.gz"):
             continue
@@ -360,12 +360,107 @@ def list_backups():
             "time": int(st.st_mtime),
             "size": st.st_size,
         })
+    # 用户放进备份目录根部的文件（例如从别处拷来的备份），也可以用来恢复
+    try:
+        root_entries = sorted(p for p in BACKUP_DIR.iterdir() if p.is_file() and not p.is_symlink())
+    except OSError:
+        root_entries = []
+    for path in root_entries:
+        if not (path.name.endswith(".sql.gz") or path.name.endswith(".sql")):
+            continue
+        st = path.stat()
+        items.append({"file": path.name, "database": "", "time": int(st.st_mtime), "size": st.st_size, "external": True})
     return items
 
 
 def api_backups(user):
     return {"backups": list_backups(), "running": (RUN_DIR / "backup.running").exists(),
-            "pending": (RUN_DIR / "backup.request").exists()}
+            "pending": (RUN_DIR / "backup.request").exists(),
+            "restore": restore_status(), "backup_dir": backup_dir_info()}
+
+
+def restore_status():
+    """最近一次恢复任务的状态；有请求在排队时视为进行中。"""
+    info = {"state": "idle", "message": "", "time": 0}
+    try:
+        data = json.loads((RUN_DIR / "restore.status").read_text(encoding="utf-8"))
+        if isinstance(data, dict):
+            info.update({k: data.get(k, info[k]) for k in ("state", "message", "time")})
+    except (OSError, ValueError):
+        pass
+    if (RUN_DIR / "restore.request").exists() or (RUN_DIR / "restore.lock").exists():
+        info["state"] = "running"
+        if not info.get("message"):
+            info["message"] = "恢复任务排队中…"
+    return info
+
+
+def backup_dir_info():
+    """备份同步目录的当前设置与同步状态（由宿主机代理执行并写入状态）。"""
+    target = ""
+    try:
+        target = (CONF_DIR / "backup-target").read_text(encoding="utf-8").strip()
+    except OSError:
+        pass
+    status = {}
+    try:
+        status = json.loads((Path(AUTH_SOCK).parent / "backup-sync.status").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        pass
+    return {"target": target, "available": authd_available(),
+            "error": status.get("error", ""), "last_sync": status.get("time", 0),
+            "copied": status.get("copied", 0), "synced_target": status.get("target", "")}
+
+
+def api_set_backup_dir(user, body):
+    require_admin(user)
+    path = ((body or {}).get("path") or "").strip()
+    if path:
+        if not re.match(r"^/vol[0-9]+(/[^\\\"]*)?$", path) or ".." in path.split("/") or len(path) > 300:
+            raise ApiError(400, "请填写存储空间下的绝对路径，例如 /vol1/1000/达芬奇备份")
+        if not authd_available():
+            raise ApiError(409, "宿主机上未运行账号校验代理，无法同步备份")
+    CONF_DIR.mkdir(parents=True, exist_ok=True)
+    tmp = CONF_DIR / "backup-target.tmp"
+    tmp.write_text(path + "\n", encoding="utf-8")
+    os.chmod(str(tmp), 0o644)
+    os.replace(str(tmp), str(CONF_DIR / "backup-target"))
+    log("backup sync dir set to", path or "(disabled)", "by", user.get("username"))
+    return {"ok": True, "target": path}
+
+
+def api_restore(user, body):
+    """发起恢复：mode = replace（覆盖已有项目库）或 new（恢复为新项目库）。"""
+    require_admin(user)
+    body = body or {}
+    database = (body.get("database") or "").strip()
+    mode = body.get("mode")
+    filename = body.get("file") or ""
+    if not NAME_RE.match(database):
+        raise ApiError(400, "项目库名称只能包含中英文、数字、空格、下划线和连字符")
+    if mode not in ("replace", "new"):
+        raise ApiError(400, "恢复方式不正确")
+    if (RUN_DIR / "restore.request").exists() or (RUN_DIR / "restore.lock").exists():
+        raise ApiError(409, "已有恢复任务在进行")
+    if (RUN_DIR / "backup.running").exists():
+        raise ApiError(409, "备份正在进行，请稍后再恢复")
+    # 备份文件要么在备份目录根部，要么在 last 目录；不接受其他路径
+    if "/" in filename or "\\" in filename or ".." in filename:
+        raise ApiError(400, "备份文件名不合法")
+    rel = filename if (BACKUP_DIR / filename).is_file() else "last/" + filename
+    send_backup(rel)  # 不存在时返回 404
+    exists = database_exists(database)
+    if mode == "new" and exists:
+        raise ApiError(409, "已存在同名项目库")
+    if mode == "replace" and not exists:
+        raise ApiError(404, "要覆盖的项目库不存在")
+    RUN_DIR.mkdir(parents=True, exist_ok=True)
+    (RUN_DIR / "restore.status").write_text(
+        json.dumps({"state": "running", "message": "恢复任务排队中…", "time": int(time.time())}), encoding="utf-8")
+    (RUN_DIR / "restore.request").write_text(json.dumps(
+        {"database": database, "file": filename, "mode": mode}, ensure_ascii=False), encoding="utf-8")
+    log("restore requested:", mode, database, filename, "by", user.get("username"))
+    return {"ok": True}
 
 
 def api_backup_now(user):
@@ -410,30 +505,46 @@ def api_change_password(user, body):
 
 # ---------- 飞牛账号 ----------
 
-HOST_ETC = Path(os.environ.get("DAVINCI_HOST_ETC", "/host/etc"))
+AUTH_SOCK = os.environ.get("DAVINCI_AUTH_SOCK", "/run/davinci-auth/auth.sock")
+
+
+def auth_query(payload, timeout=20):
+    """向宿主机上的账号校验代理发送一条请求，返回原始应答（文本）。代理不可用时抛出异常。"""
+    import socket as _socket
+    sock = _socket.socket(_socket.AF_UNIX, _socket.SOCK_STREAM)
+    sock.settimeout(timeout)
+    try:
+        sock.connect(AUTH_SOCK)
+        sock.sendall(payload.encode("utf-8", "surrogateescape"))
+        sock.shutdown(_socket.SHUT_WR)
+        chunks = []
+        while True:
+            chunk = sock.recv(4096)
+            if not chunk:
+                break
+            chunks.append(chunk)
+        return b"".join(chunks).decode("utf-8", "replace")
+    finally:
+        sock.close()
+
+
+def authd_available():
+    """宿主机上是否已安装并运行账号校验代理。"""
+    try:
+        return auth_query("ping\n", timeout=5).strip() == "PONG"
+    except (OSError, ValueError):
+        return False
 
 
 def list_fnos_users():
-    """飞牛普通账号：主用户组为 Users，或属于 Users 组。与数据库容器的同步规则一致。"""
+    """飞牛普通账号：由宿主机上的账号校验代理提供。"""
     try:
-        group_lines = (HOST_ETC / "group").read_text(encoding="utf-8").splitlines()
-        passwd_lines = (HOST_ETC / "passwd").read_text(encoding="utf-8").splitlines()
-    except OSError:
+        reply = auth_query("list\n")
+    except (OSError, ValueError):
         return []
-    users_gid, members = None, set()
-    for line in group_lines:
-        f = line.split(":")
-        if len(f) > 3 and f[0] == "Users":
-            users_gid = f[2]
-            members = set(x for x in f[3].split(",") if x)
-    if users_gid is None:
+    if reply.startswith("ERR"):
         return []
-    names = []
-    for line in passwd_lines:
-        f = line.split(":")
-        if len(f) > 3 and (f[3] == users_gid or f[0] in members) and f[0]:
-            names.append(f[0])
-    return sorted(set(names))
+    return sorted(x for x in reply.split("\n") if x)
 
 
 def api_users(user):
@@ -457,7 +568,8 @@ def api_users(user):
     except (OSError, ValueError, IndexError):
         pass
     return {
-        "enabled": bool((HOST_ETC / "passwd").exists()),
+        "enabled": True,
+        "authd": authd_available(),
         "users": [{"name": n, "synced": n in roles, "connections": sessions.get(n, 0), "blocked": n in blocked}
                   for n in list_fnos_users()],
         "admin_connections": sessions.get(DB_USER, 0),
@@ -599,6 +711,12 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json(200, api_backups(user))
         if rest == ["backups"] and method == "POST":
             return self.send_json(200, api_backup_now(user))
+        if rest == ["restore"] and method == "POST":
+            return self.send_json(200, api_restore(user, body))
+        if rest == ["restore", "status"] and method == "GET":
+            return self.send_json(200, restore_status())
+        if rest == ["backup", "dir"] and method == "POST":
+            return self.send_json(200, api_set_backup_dir(user, body))
         if len(rest) == 2 and rest[0] == "backup" and rest[1] == "download" and method == "GET":
             target = send_backup(query.get("path", [""])[0])
             return self.send_bytes(200, target.read_bytes(), "application/gzip",

@@ -51,13 +51,12 @@ if [ ! -f "${PGDATA:-/var/lib/postgresql/data}/PG_VERSION" ]; then
 fi
 
 # ---------- 飞牛账号接入 ----------
-# 准备认证配置（密码文件副本、PAM 配置、pg_hba），并在后台持续同步飞牛账号
+# 配置认证方式（通过宿主机账号校验代理校验飞牛密码），并在后台持续同步飞牛账号
 . /run/davinci-app/fnos-users.sh
 prepare_pam && {
     update_hba
     bash /run/davinci-app/fnos-users.sh loop &
-    log "已启用飞牛账号登录：飞牛用户可直接用飞牛用户名和密码连接达芬奇"
-} || log "未启用飞牛账号登录"
+}
 
 # ---------- 启动 PostgreSQL ----------
 exec docker-entrypoint.sh postgres \

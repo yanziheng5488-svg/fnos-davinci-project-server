@@ -23,7 +23,7 @@ esac
 
 # ---------- 写入配置 ----------
 CONF_DIR="${TRIM_PKGVAR}/conf"
-mkdir -p "${CONF_DIR}" "${TRIM_PKGVAR}/postgres" "${TRIM_PKGVAR}/backups" "${TRIM_PKGVAR}/run" 2>/dev/null \
+mkdir -p "${CONF_DIR}" "${TRIM_PKGVAR}/postgres" "${TRIM_PKGVAR}/backups" "${TRIM_PKGVAR}/run" "${TRIM_PKGVAR}/auth" 2>/dev/null \
     || fail "无法创建应用数据目录 ${CONF_DIR}"
 
 umask 077

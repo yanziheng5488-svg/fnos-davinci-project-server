@@ -218,28 +218,78 @@
 
   /* ---------- 备份 ---------- */
   function renderBackups(data) {
+    renderBackupDir(data.backup_dir);
     var tbody = $("backups");
     var latest = data.backups.length ? "最近备份 " + fmtTime(data.backups[0].time) : "";
     var running = data.running ? "备份进行中…" : (data.pending ? "已加入备份队列" : "");
-    $("backup-hint").textContent = [latest, running].filter(Boolean).join(" · ");
+    $("backup-hint").textContent = [latest, running, data.restore && data.restore.state !== "idle" ? "恢复：" + (data.restore.message || data.restore.state) : ""].filter(Boolean).join(" · ");
     $("btn-backup").disabled = data.running || data.pending;
+    if (data.restore && data.restore.state === "running") {
+      clearTimeout(restoreTimer);
+      restoreTimer = setTimeout(refreshAll, 2000);
+    }
     if (!data.backups.length) {
       tbody.innerHTML = "<tr><td colspan='4' class='empty'>还没有备份。应用启动时会自动备份一次，之后每天一次。</td></tr>";
       return;
     }
     tbody.innerHTML = data.backups.map(function (b) {
-      return "<tr><td>" + esc(b.database) + "</td><td class='num'>" + fmtTime(b.time) + "</td><td class='num'>" + fmtSize(b.size) + "</td>" +
-        "<td class='right'><a class='tag' href='/app/davinci-project-server/api/backup/download?path=last/" + encodeURIComponent(b.file) + "'>下载</a></td></tr>";
+      var path = b.external ? encodeURIComponent(b.file) : "last/" + encodeURIComponent(b.file);
+      var restore = state.me && state.me.isAdmin
+        ? " <button class='link small' data-act='restore' data-file='" + esc(b.file) + "' data-db='" + esc(b.database) + "' data-time='" + b.time + "' data-size='" + b.size + "'>恢复</button>"
+        : "";
+      return "<tr><td>" + esc(b.database || "（外部文件）") + "<div class='note'>" + esc(b.file) + "</div></td>" +
+        "<td class='num'>" + fmtTime(b.time) + "</td><td class='num'>" + fmtSize(b.size) + "</td>" +
+        "<td class='right'><a class='tag' href='/app/davinci-project-server/api/backup/download?path=" + path + "'>下载</a>" + restore + "</td></tr>";
     }).join("");
+  }
+
+  var restoreTimer = null;
+
+  function openRestore(b) {
+    api("GET", "databases").then(function (data) {
+      var libs = data.databases.map(function (d) { return d.name; });
+      var options = libs.map(function (n) { return "<option value='" + esc(n) + "'" + (n === b.db ? " selected" : "") + ">" + esc(n) + "</option>"; }).join("");
+      var box = modal("<h3>恢复备份</h3>" +
+        "<p class='desc'>备份文件：<b>" + esc(b.file) + "</b>（" + fmtTime(b.time) + "，" + fmtSize(b.size) + "）</p>" +
+        "<label>恢复到<select id='restore-target'><option value='__new'>恢复为新项目库…</option>" + options + "</select></label>" +
+        "<label id='restore-new-wrap' class='hidden'>新项目库名称<input id='restore-new' placeholder=\"例如：宣传片-恢复\"></label>" +
+        "<div class='warn hidden' id='restore-warn'></div>" +
+        "<label id='restore-confirm-wrap' class='hidden'>覆盖不可撤销。请输入要覆盖的项目库名称以确认：<input id='restore-confirm' autocomplete='off'></label>" +
+        "<div class='error'></div><div class='actions'><button class='cancel'>取消</button><button class='ok primary' id='restore-ok' disabled>开始恢复</button></div>");
+      var target = box.querySelector("#restore-target");
+      var newName = box.querySelector("#restore-new");
+      var confirmInp = box.querySelector("#restore-confirm");
+      var refresh = function () {
+        var isNew = target.value === "__new";
+        box.querySelector("#restore-new-wrap").classList.toggle("hidden", !isNew);
+        box.querySelector("#restore-warn").classList.toggle("hidden", isNew);
+        box.querySelector("#restore-confirm-wrap").classList.toggle("hidden", isNew);
+        if (!isNew) {
+          box.querySelector("#restore-warn").innerHTML = "项目库 <b>" + esc(target.value) + "</b> 里现在的全部项目会被这份备份<b>替换掉</b>，正在连接它的达芬奇会被断开。";
+        }
+        var ready = isNew ? newName.value.trim().length > 0 : confirmInp.value.trim() === target.value;
+        box.querySelector("#restore-ok").disabled = !ready;
+      };
+      target.onchange = refresh; newName.oninput = refresh; confirmInp.oninput = refresh;
+      box.querySelector("button.ok").onclick = function () {
+        var self = this;
+        var isNew = target.value === "__new";
+        self.disabled = true;
+        api("POST", "restore", { file: b.file, database: isNew ? newName.value.trim() : target.value, mode: isNew ? "new" : "replace" }).then(function () {
+          closeModal(); toast("已开始恢复，完成后会提示"); setTimeout(refreshAll, 2000);
+        }).catch(function (e) { box.querySelector(".error").textContent = e.message; self.disabled = false; });
+      };
+    }).catch(function (e) { toast(e.message, true); });
   }
 
   /* ---------- 飞牛账号 ---------- */
   function renderUsers(data) {
     var tbody = $("users");
     $("btn-sync-users").disabled = !data.enabled || data.pending;
-    if (!data.enabled) {
-      $("users-hint").textContent = "未启用";
-      tbody.innerHTML = "<tr><td colspan='4' class='empty'>未启用飞牛账号登录。请在应用中挂载飞牛用户文件后重启。</td></tr>";
+    if (!data.authd) {
+      $("users-hint").textContent = "账号校验代理未运行";
+      tbody.innerHTML = "<tr><td colspan='4' class='empty'>宿主机上还没有运行账号校验代理，飞牛账号暂时无法登录达芬奇（管理员账号 postgres 不受影响）。" +
+        "启用方法：以管理员身份在服务器上执行 <code>sudo bash /var/apps/davinci-project-server/target/host/install-authd.sh</code>，刷新页面即可。</td></tr>";
       return;
     }
     var syncNote = data.sync ? "已同步 " + fmtTime(data.sync.time) : "等待首次同步…";
@@ -264,6 +314,23 @@
   }
 
   /* ---------- 设置 ---------- */
+  function renderBackupDir(info) {
+    if (!info) return;
+    var input = $("backup-dir");
+    if (input && document.activeElement !== input) input.value = info.target || "";
+    $("btn-backup-dir").disabled = !info.available;
+    var msg = info.available
+      ? "填一个文件管理器里能看到的文件夹路径，最新的备份会自动复制到其中的「davinci-project-server」子目录。留空表示不复制。"
+      : "宿主机上未运行账号校验代理，备份同步功能不可用。启用方法见上方「用户」区的说明。";
+    if (info.available && info.target) {
+      if (info.error) msg = "同步出错：" + info.error;
+      else if (info.synced_target === info.target && info.last_sync) msg = "已开启：最近一次检查 " + fmtTime(info.last_sync) + "，备份会复制到 " + info.target + "/davinci-project-server/";
+      else msg = "已保存，等待宿主机代理同步（最多约 1 分钟）…";
+    }
+    var hint = $("backup-dir-hint");
+    if (hint) hint.textContent = msg;
+  }
+
   function changePassword() {
     var a = $("pw1").value, b = $("pw2").value, btn = $("btn-password");
     if (a.length < 6) { toast("密码至少 6 位", true); return; }
@@ -311,6 +378,14 @@
       api("POST", "backups").then(function () { toast("已开始备份"); refreshAll(); }).catch(function (e) { toast(e.message, true); });
     };
     $("btn-password").onclick = changePassword;
+    $("btn-backup-dir").onclick = function () {
+      var self = this;
+      self.disabled = true;
+      api("POST", "backup/dir", { path: $("backup-dir").value }).then(function () {
+        toast("已保存，最多约 1 分钟后开始同步");
+        setTimeout(refreshAll, 3000);
+      }).catch(function (e) { toast(e.message, true); self.disabled = false; });
+    };
     $("btn-sync-users").onclick = function () {
       api("POST", "users/sync").then(function () {
         toast("已请求同步，几秒后自动刷新");
@@ -328,6 +403,12 @@
       } else if (act === "unblock") {
         setBlocked(name, false);
       }
+    };
+    $("backups").onclick = function (e) {
+      var btn = e.target.closest("button[data-act='restore']");
+      if (!btn || !state.me || !state.me.isAdmin) return;
+      openRestore({ file: btn.getAttribute("data-file"), db: btn.getAttribute("data-db"),
+                    time: parseInt(btn.getAttribute("data-time"), 10) || 0, size: parseInt(btn.getAttribute("data-size"), 10) || 0 });
     };
     $("databases").onclick = function (e) {
       var btn = e.target.closest("button[data-act]");

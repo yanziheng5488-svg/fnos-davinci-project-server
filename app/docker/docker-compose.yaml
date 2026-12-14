@@ -15,7 +15,7 @@ services:
       - "${TRIM_PKGVAR}/conf:/run/davinci-conf:ro"
       - "${TRIM_PKGVAR}/run:/run/davinci-run"
       - "${TRIM_APPDEST}/docker/scripts:/run/davinci-app:ro"
-      - "/etc:/host/etc:ro"
+      - "${TRIM_PKGVAR}/auth:/run/davinci-auth"
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres -h \"$(cat /run/davinci-run/bind_ip 2>/dev/null)\""]
       interval: 30s
@@ -68,7 +68,7 @@ services:
       - "${TRIM_PKGVAR}/conf:/run/davinci-conf"
       - "${TRIM_PKGVAR}/run:/run/davinci-run"
       - "${TRIM_PKGVAR}/backups:/backups:ro"
-      - "/etc:/host/etc:ro"
+      - "${TRIM_PKGVAR}/auth:/run/davinci-auth"
     depends_on:
       db:
         condition: service_healthy

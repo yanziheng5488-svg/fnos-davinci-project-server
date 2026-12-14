@@ -87,6 +87,18 @@
         支持字母、数字及 . _ @ # % ^ ! &amp; * + = ~ ? : ; / | -。修改后请重新连接达芬奇。
       </div>
     </div>
+
+    <div class="card">
+      <div class="label">备份同步目录</div>
+      <div class="row">
+        <input id="backup-dir" placeholder="例如：/vol1/1000/达芬奇备份" autocomplete="off" spellcheck="false">
+        <button id="btn-backup-dir" class="primary">保存</button>
+      </div>
+      <div class="hint" id="backup-dir-hint" style="color: var(--muted); font-size: 12px; margin-top: 6px;">
+        填一个文件管理器里能看到的文件夹路径，最新的备份会自动复制到其中的「davinci-project-server」子目录。
+        留空表示不复制。此功能由宿主机上的账号校验代理执行，未安装代理时不可用。
+      </div>
+    </div>
   </section>
 
   <footer>数据存储在本机，页面通过飞牛统一网关访问</footer>
