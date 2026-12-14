@@ -50,13 +50,11 @@ if [ ! -f "${PGDATA:-/var/lib/postgresql/data}/PG_VERSION" ]; then
           "${PGDATA:-/var/lib/postgresql/data}/pg_hba.conf.new"
 fi
 
-# ---------- 飞牛账号接入 ----------
-# 配置认证方式（通过宿主机账号校验代理校验飞牛密码），并在后台持续同步飞牛账号
-. /run/davinci-app/fnos-users.sh
-prepare_pam && {
-    update_hba
-    bash /run/davinci-app/fnos-users.sh loop &
-}
+# ---------- 账号与权限 ----------
+# 写入访问规则（账号密码登录），并在后台持续对账权限
+. /run/davinci-app/accounts.sh
+update_hba
+bash /run/davinci-app/accounts.sh loop &
 
 # ---------- 启动 PostgreSQL ----------
 exec docker-entrypoint.sh postgres \

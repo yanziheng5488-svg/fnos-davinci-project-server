@@ -44,14 +44,16 @@
 
   <section>
     <h2>
-      用户 <span class="hint" id="users-hint"></span>
+      达芬奇账号 <span class="hint" id="users-hint"></span>
       <span class="spacer"></span>
-      <button id="btn-sync-users">立即同步飞牛账号</button>
+      <button id="btn-my-password" class="hidden">设置我的密码</button>
+      <button id="btn-new-account" class="primary">新建账号</button>
     </h2>
-    <div class="card" id="users-card">
+    <div class="card">
+      <p class="desc" style="margin: 0 0 10px;">成员在达芬奇里用这里的账号和密码登录。账号由本应用自己管理，与飞牛系统账号无关。</p>
       <table>
         <thead>
-          <tr><th>飞牛账号</th><th>数据库账号</th><th>达芬奇连接</th><th>访问限制</th></tr>
+          <tr><th>账号</th><th>达芬奇连接</th><th>状态</th><th class="right">操作</th></tr>
         </thead>
         <tbody id="users"></tbody>
       </table>
@@ -88,17 +90,6 @@
       </div>
     </div>
 
-    <div class="card">
-      <div class="label">备份同步目录</div>
-      <div class="row">
-        <input id="backup-dir" placeholder="例如：/vol1/1000/达芬奇备份" autocomplete="off" spellcheck="false">
-        <button id="btn-backup-dir" class="primary">保存</button>
-      </div>
-      <div class="hint" id="backup-dir-hint" style="color: var(--muted); font-size: 12px; margin-top: 6px;">
-        填一个文件管理器里能看到的文件夹路径，最新的备份会自动复制到其中的「davinci-project-server」子目录。
-        留空表示不复制。此功能由宿主机上的账号校验代理执行，未安装代理时不可用。
-      </div>
-    </div>
   </section>
 
   <footer>数据存储在本机，页面通过飞牛统一网关访问</footer>

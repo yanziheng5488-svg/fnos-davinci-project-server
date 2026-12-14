@@ -379,7 +379,7 @@ def list_backups():
 def api_backups(user):
     return {"backups": list_backups(), "running": (RUN_DIR / "backup.running").exists(),
             "pending": (RUN_DIR / "backup.request").exists(),
-            "restore": restore_status(), "backup_dir": backup_dir_info()}
+            "restore": restore_status()}
 
 
 def restore_status():
@@ -396,40 +396,6 @@ def restore_status():
         if not info.get("message"):
             info["message"] = "恢复任务排队中…"
     return info
-
-
-def backup_dir_info():
-    """备份同步目录的当前设置与同步状态（由宿主机代理执行并写入状态）。"""
-    target = ""
-    try:
-        target = (CONF_DIR / "backup-target").read_text(encoding="utf-8").strip()
-    except OSError:
-        pass
-    status = {}
-    try:
-        status = json.loads((Path(AUTH_SOCK).parent / "backup-sync.status").read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        pass
-    return {"target": target, "available": authd_available(),
-            "error": status.get("error", ""), "last_sync": status.get("time", 0),
-            "copied": status.get("copied", 0), "synced_target": status.get("target", "")}
-
-
-def api_set_backup_dir(user, body):
-    require_admin(user)
-    path = ((body or {}).get("path") or "").strip()
-    if path:
-        if not re.match(r"^/vol[0-9]+(/[^\\\"]*)?$", path) or ".." in path.split("/") or len(path) > 300:
-            raise ApiError(400, "请填写存储空间下的绝对路径，例如 /vol1/1000/达芬奇备份")
-        if not authd_available():
-            raise ApiError(409, "宿主机上未运行账号校验代理，无法同步备份")
-    CONF_DIR.mkdir(parents=True, exist_ok=True)
-    tmp = CONF_DIR / "backup-target.tmp"
-    tmp.write_text(path + "\n", encoding="utf-8")
-    os.chmod(str(tmp), 0o644)
-    os.replace(str(tmp), str(CONF_DIR / "backup-target"))
-    log("backup sync dir set to", path or "(disabled)", "by", user.get("username"))
-    return {"ok": True, "target": path}
 
 
 def api_restore(user, body):
@@ -506,48 +472,31 @@ def api_change_password(user, body):
     return {"ok": True}
 
 
-# ---------- 飞牛账号 ----------
+# ---------- 达芬奇账号 ----------
 
-AUTH_SOCK = os.environ.get("DAVINCI_AUTH_SOCK", "/run/davinci-auth/auth.sock")
-
-
-def auth_query(payload, timeout=20):
-    """向宿主机上的账号校验代理发送一条请求，返回原始应答（文本）。代理不可用时抛出异常。"""
-    import socket as _socket
-    sock = _socket.socket(_socket.AF_UNIX, _socket.SOCK_STREAM)
-    sock.settimeout(timeout)
+def account_names():
+    conn = connect()
     try:
-        sock.connect(AUTH_SOCK)
-        sock.sendall(payload.encode("utf-8", "surrogateescape"))
-        sock.shutdown(_socket.SHUT_WR)
-        chunks = []
-        while True:
-            chunk = sock.recv(4096)
-            if not chunk:
-                break
-            chunks.append(chunk)
-        return b"".join(chunks).decode("utf-8", "replace")
+        return [r["name"] for r in rows(conn, "select name from dps_user_acl order by name")]
     finally:
-        sock.close()
+        conn.close()
 
 
-def authd_available():
-    """宿主机上是否已安装并运行账号校验代理。"""
-    try:
-        return auth_query("ping\n", timeout=5).strip() == "PONG"
-    except (OSError, ValueError):
-        return False
+def check_account_name(name):
+    if not NAME_RE.match(name):
+        raise ApiError(400, "账号名称只能包含中英文、数字、空格、下划线和连字符，且以字母、数字或中文开头")
+    if len(name.encode("utf-8")) > 63:
+        raise ApiError(400, "账号名称过长（中文占 3 个字符位）")
+    if name.lower() == "postgres" or name.lower().startswith("dps_"):
+        raise ApiError(400, "该名称是系统保留名称")
 
 
-def list_fnos_users():
-    """飞牛普通账号：由宿主机上的账号校验代理提供。"""
-    try:
-        reply = auth_query("list\n")
-    except (OSError, ValueError):
-        return []
-    if reply.startswith("ERR"):
-        return []
-    return sorted(x for x in reply.split("\n") if x)
+def check_password(password):
+    # SCRAM-SHA-256 要求密码不超过 72 字节
+    if not isinstance(password, str) or len(password) < 6:
+        raise ApiError(400, "密码至少 6 位")
+    if len(password) > 72 or len(password.encode("utf-8")) > 72:
+        raise ApiError(400, "密码过长（最多 72 个字符，中文占 3 个字符位）")
 
 
 def api_users(user):
@@ -556,36 +505,59 @@ def api_users(user):
         raise ApiError(503, info.get("error", "数据库不可用"))
     conn = connect()
     try:
-        roles = {r["rolname"] for r in rows(conn, "select rolname from pg_roles")}
         sessions = {}
         for r in rows(conn, "select usename, count(*) as n from pg_stat_activity "
                             "where backend_type = 'client backend' and usename is not null group by usename"):
             sessions[r["usename"]] = int(r["n"])
-        blocked = {r["name"] for r in rows(conn, "select name from dps_user_acl where blocked")}
+        accounts = rows(conn, (
+            "select a.name, a.blocked, (r.oid is not null) as ready, "
+            "(r.rolpassword is not null) as has_password "
+            "from dps_user_acl a left join pg_authid r on r.rolname = a.name order by a.name"))
     finally:
         conn.close()
-    sync = None
-    try:
-        parts = (RUN_DIR / "users.sync").read_text().split()
-        sync = {"time": int(parts[0]), "total": int(parts[1])}
-    except (OSError, ValueError, IndexError):
-        pass
     return {
-        "enabled": True,
-        "authd": authd_available(),
-        "users": [{"name": n, "synced": n in roles, "connections": sessions.get(n, 0), "blocked": n in blocked}
-                  for n in list_fnos_users()],
+        "users": [{"name": a["name"], "blocked": bool(a["blocked"]), "ready": bool(a["ready"]),
+                   "has_password": bool(a["has_password"]), "connections": sessions.get(a["name"], 0)}
+                  for a in accounts],
         "admin_connections": sessions.get(DB_USER, 0),
-        "sync": sync,
-        "pending": (RUN_DIR / "users.sync.request").exists(),
     }
 
 
-def api_sync_users(user):
+def api_set_account_password(user, body):
+    """新建账号或为已有账号重设密码。管理员可以操作任何账号；
+    普通飞牛用户只能操作与自己飞牛用户名同名的账号（自助开通）。"""
+    body = body or {}
+    name = (body.get("name") or "").strip()
+    password = body.get("password")
+    check_account_name(name)
+    check_password(password)
+    is_self = name == user.get("username")
+    if not is_self:
+        require_admin(user)
+    exists = name in account_names()
+    if body.get("create") and exists:
+        raise ApiError(409, "账号已存在：%s" % name)
+    conn = connect()
+    try:
+        cur = conn.cursor()
+        execute(cur, "select dps_set_account(%s, %s)", (name, password))
+        cur.close()
+        conn.commit()
+    finally:
+        conn.close()
+    request_sync()
+    log(("password reset" if exists else "account created") + ":", name, "by", user.get("username"))
+    return {"ok": True, "name": name, "created": not exists}
+
+
+def api_delete_account(user, name):
     require_admin(user)
-    RUN_DIR.mkdir(parents=True, exist_ok=True)
-    (RUN_DIR / "users.sync.request").write_text(str(int(time.time())))
-    return {"ok": True}
+    if name not in account_names():
+        raise ApiError(404, "账号不存在")
+    run_statement("select dps_delete_account(%s)", (name,))
+    request_sync()
+    log("account deleted:", name, "by", user.get("username"))
+    return {"ok": True, "name": name}
 
 
 def request_sync():
@@ -598,10 +570,10 @@ def api_set_library_acl(user, name, body):
     body = body or {}
     everyone = bool(body.get("everyone", True))
     members = [m for m in body.get("members", []) if isinstance(m, str)]
-    known = {n for n in list_fnos_users()}
+    known = set(account_names())
     unknown = [m for m in members if m not in known]
     if unknown:
-        raise ApiError(400, "不是飞牛账号：%s" % "、".join(unknown))
+        raise ApiError(400, "账号不存在：%s" % "、".join(unknown))
     conn = connect()
     try:
         cur = conn.cursor()
@@ -617,29 +589,26 @@ def api_set_library_acl(user, name, body):
 def api_set_user_blocked(user, body):
     require_admin(user)
     name = (body or {}).get("name", "")
-    if name not in list_fnos_users():
-        raise ApiError(404, "飞牛账号不存在")
+    if name not in account_names():
+        raise ApiError(404, "账号不存在")
     blocked = bool((body or {}).get("blocked", True))
     conn = connect()
     try:
         cur = conn.cursor()
-        execute(cur, "insert into dps_user_acl(name, blocked) values (%s, %s) "
-                     "on conflict (name) do update set blocked = excluded.blocked", (name, blocked))
+        execute(cur, "update dps_user_acl set blocked = %s where name = %s", (blocked, name))
         cur.close()
         conn.commit()
     finally:
         conn.close()
-    # 被拉黑的账号：立即断开其现有连接
-    if blocked:
-        try:
+    # 立即应用：对账并把被停用账号的现有连接断开
+    try:
+        run_statement("select dps_reconcile(array(select name from dps_user_acl))")
+        if blocked:
             run_statement("select pg_terminate_backend(pid) from pg_stat_activity where usename = %s", (name,))
-        except Exception:  # noqa: BLE001
-            pass
-    request_sync()
-    log(("blocked" if blocked else "unblocked"), name, "by", user.get("username"))
+    except Exception:  # noqa: BLE001
+        pass
+    log(("account blocked" if blocked else "account unblocked"), name, "by", user.get("username"))
     return {"ok": True, "name": name, "blocked": blocked}
-
-
 # ---------- HTTP 服务 ----------
 
 class Handler(BaseHTTPRequestHandler):
@@ -718,8 +687,6 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json(200, api_restore(user, body))
         if rest == ["restore", "status"] and method == "GET":
             return self.send_json(200, restore_status())
-        if rest == ["backup", "dir"] and method == "POST":
-            return self.send_json(200, api_set_backup_dir(user, body))
         if len(rest) == 2 and rest[0] == "backup" and rest[1] == "download" and method == "GET":
             target = send_backup(query.get("path", [""])[0])
             return self.send_bytes(200, target.read_bytes(), "application/gzip",
@@ -728,8 +695,10 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json(200, api_change_password(user, body))
         if rest == ["users"] and method == "GET":
             return self.send_json(200, api_users(user))
-        if rest == ["users", "sync"] and method == "POST":
-            return self.send_json(200, api_sync_users(user))
+        if rest == ["users", "password"] and method == "POST":
+            return self.send_json(200, api_set_account_password(user, body))
+        if len(rest) == 2 and rest[0] == "users" and method == "DELETE":
+            return self.send_json(200, api_delete_account(user, urllib.parse.unquote(rest[1])))
         if len(rest) == 3 and rest[0] == "databases" and rest[2] == "acl" and method == "POST":
             return self.send_json(200, api_set_library_acl(user, urllib.parse.unquote(rest[1]), body))
         if rest == ["users", "block"] and method == "POST":
