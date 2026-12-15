@@ -53,6 +53,8 @@ services:
     image: python:3.12-slim
     container_name: davinci-project-server-ui
     restart: unless-stopped
+    # 以应用专用账号运行（不是 root）：能写入的只有管理员在飞牛里授权给本应用的文件夹
+    user: "${TRIM_UID}:${TRIM_GID}"
     command: ["python3", "/app/target/ui/server.py"]
     environment:
       TZ: ${TRIM_SYS_TIMEZONE}
@@ -60,6 +62,7 @@ services:
       DAVINCI_RUN_DIR: /run/davinci-run
       DAVINCI_BACKUP_DIR: /backups
       DAVINCI_SOCKET: /app/target/app.sock
+      DAVINCI_STORAGE_VOL: ${TRIM_APPDEST_VOL:-/vol1}
       DAVINCI_PREFIX: /app/davinci-project-server
       PYTHONDONTWRITEBYTECODE: "1"
     volumes:
@@ -67,6 +70,8 @@ services:
       - "${TRIM_PKGVAR}/conf:/run/davinci-conf"
       - "${TRIM_PKGVAR}/run:/run/davinci-run"
       - "${TRIM_PKGVAR}/backups:/backups:ro"
+      # 备份同步：挂载应用所在存储空间；未授权的文件夹对应用账号不可读写
+      - "${TRIM_APPDEST_VOL:-/vol1}:${TRIM_APPDEST_VOL:-/vol1}"
     depends_on:
       db:
         condition: service_healthy

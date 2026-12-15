@@ -379,7 +379,7 @@ def list_backups():
 def api_backups(user):
     return {"backups": list_backups(), "running": (RUN_DIR / "backup.running").exists(),
             "pending": (RUN_DIR / "backup.request").exists(),
-            "restore": restore_status()}
+            "restore": restore_status(), "backup_dir": backup_dir_info()}
 
 
 def restore_status():
@@ -396,6 +396,127 @@ def restore_status():
         if not info.get("message"):
             info["message"] = "恢复任务排队中…"
     return info
+
+
+# ---------- 备份同步到指定文件夹 ----------
+# 页面服务以应用专用账号运行。管理员在飞牛里把某个文件夹授权给本应用后，
+# 这里就能把最新备份复制过去；没有授权的文件夹在系统层面就不可写。
+
+STORAGE_VOL = os.environ.get("DAVINCI_STORAGE_VOL", "/vol1").rstrip("/")
+SYNC_STATUS = RUN_DIR / "backup-sync.json"
+SYNC_INTERVAL = 60
+
+
+def read_sync_target():
+    try:
+        return (CONF_DIR / "backup-target").read_text(encoding="utf-8").strip()
+    except OSError:
+        return ""
+
+
+def write_sync_status(state, target, **extra):
+    info = {"state": state, "target": target, "time": int(time.time())}
+    info.update(extra)
+    RUN_DIR.mkdir(parents=True, exist_ok=True)
+    tmp = SYNC_STATUS.with_suffix(".tmp")
+    tmp.write_text(json.dumps(info, ensure_ascii=False), encoding="utf-8")
+    os.replace(str(tmp), str(SYNC_STATUS))
+
+
+def read_sync_status():
+    try:
+        d = json.loads(SYNC_STATUS.read_text(encoding="utf-8"))
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def check_sync_path(path):
+    """只接受与应用在同一个存储空间下的某个文件夹（不能是存储空间根目录）。"""
+    path = path.strip().rstrip("/")
+    parts = [p for p in path.split("/") if p != ""]
+    if not re.match(r"^/vol[0-9]+/.+", path) or any(p in (".", "..") for p in parts):
+        raise ApiError(400, "请填写存储空间下某个文件夹的完整路径，例如 /vol1/1000/达芬奇备份")
+    if any(ord(ch) < 32 for ch in path) or '"' in path or "\\" in path:
+        raise ApiError(400, "路径里有不能使用的字符")
+    if not path.startswith(STORAGE_VOL + "/"):
+        raise ApiError(400, "只能选择与应用安装在同一存储空间（%s）下的文件夹" % STORAGE_VOL)
+    return path
+
+
+def sync_backups_once():
+    """把最新的备份复制到管理员指定的文件夹；结果写入状态文件供页面显示。"""
+    import shutil
+    target = read_sync_target()
+    if not target:
+        write_sync_status("idle", "", files=0, error="")
+        return
+    try:
+        target = check_sync_path(target)
+    except ApiError as exc:
+        write_sync_status("error", target, files=0, error=exc.message)
+        return
+    if not os.path.isdir(target) or not os.access(target, os.R_OK | os.W_OK | os.X_OK):
+        write_sync_status("unauthorized", target, files=0, error="")
+        return
+    dest = os.path.join(target, "davinci-project-server")
+    copied, error, files = 0, "", 0
+    try:
+        os.makedirs(dest, exist_ok=True)
+        if not os.access(dest, os.R_OK | os.W_OK | os.X_OK):
+            raise OSError("目标文件夹不可写")
+        for name in sorted(os.listdir(BACKUP_DIR / "last")):
+            src = BACKUP_DIR / "last" / name
+            dst = os.path.join(dest, name)
+            if not name.endswith(".sql.gz") or not src.is_file() or src.is_symlink():
+                continue
+            files += 1
+            try:
+                if os.path.exists(dst):
+                    a, b = src.stat(), os.stat(dst)
+                    if a.st_size == b.st_size and int(a.st_mtime) == int(b.st_mtime):
+                        continue
+                tmp = dst + ".part"
+                shutil.copyfile(str(src), tmp)
+                shutil.copystat(str(src), tmp)
+                os.chmod(tmp, 0o644)   # 让文件夹的所有者也能在文件管理器里读取、下载
+                os.replace(tmp, dst)
+                copied += 1
+            except OSError as exc:
+                error = "%s：%s" % (name, exc.strerror or exc)
+    except OSError as exc:
+        error = exc.strerror or str(exc)
+    write_sync_status("error" if error else "ok", target, files=files, copied=copied, error=error)
+    if copied or error:
+        log("backup sync:", copied, "copied to", target, ("error: " + error) if error else "")
+
+
+def sync_loop():
+    time.sleep(10)
+    while True:
+        try:
+            sync_backups_once()
+        except Exception:  # noqa: BLE001
+            log("error:", traceback.format_exc())
+        time.sleep(SYNC_INTERVAL)
+
+
+def backup_dir_info():
+    d = read_sync_status()
+    return {"target": read_sync_target(), "state": d.get("state", "idle"), "files": d.get("files", 0),
+            "copied": d.get("copied", 0), "last_sync": d.get("time", 0), "error": d.get("error", "")}
+
+
+def api_set_backup_dir(user, body):
+    require_admin(user)
+    raw = (body or {}).get("path") or ""
+    path = check_sync_path(raw) if raw.strip() else ""   # 留空表示关闭同步
+    tmp = CONF_DIR / "backup-target.tmp"
+    tmp.write_text(path + "\n", encoding="utf-8")
+    os.replace(str(tmp), str(CONF_DIR / "backup-target"))
+    log("backup sync target set to", path, "by", user.get("username"))
+    sync_backups_once()
+    return backup_dir_info()
 
 
 def api_restore(user, body):
@@ -687,6 +808,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json(200, api_restore(user, body))
         if rest == ["restore", "status"] and method == "GET":
             return self.send_json(200, restore_status())
+        if rest == ["backup", "dir"] and method == "POST":
+            return self.send_json(200, api_set_backup_dir(user, body))
         if len(rest) == 2 and rest[0] == "backup" and rest[1] == "download" and method == "GET":
             target = send_backup(query.get("path", [""])[0])
             return self.send_bytes(200, target.read_bytes(), "application/gzip",
@@ -775,6 +898,7 @@ if __name__ == "__main__":
     else:
         httpd = Server(SOCKET_PATH, Handler)
     log("listening on", ("127.0.0.1:" + tcp_port) if tcp_port else SOCKET_PATH)
+    threading.Thread(target=sync_loop, daemon=True).start()
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:

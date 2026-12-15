@@ -222,6 +222,7 @@
 
   /* ---------- 备份 ---------- */
   function renderBackups(data) {
+    renderBackupDir(data.backup_dir);
     var tbody = $("backups");
     var latest = data.backups.length ? "最近备份 " + fmtTime(data.backups[0].time) : "";
     var running = data.running ? "备份进行中…" : (data.pending ? "已加入备份队列" : "");
@@ -344,6 +345,26 @@
   }
 
   /* ---------- 设置 ---------- */
+  function renderBackupDir(info) {
+    if (!info) return;
+    var input = $("backup-dir");
+    if (input && document.activeElement !== input) input.value = info.target || "";
+    var msg = "填一个存储空间下文件夹的完整路径，最新的备份会自动复制到其中的「davinci-project-server」子目录。留空表示不复制。";
+    if (info.target) {
+      if (info.state === "ok") {
+        msg = "已开启：共 " + info.files + " 份备份，最近一次检查 " + fmtTime(info.last_sync) + "，存放在 " + info.target + "/davinci-project-server/";
+      } else if (info.state === "unauthorized") {
+        msg = "这个文件夹还没有授权给本应用。请打开 飞牛 → 应用中心 → 已安装 → 达芬奇项目服务器 → 设置 → 授权目录，添加这个文件夹：" + info.target + "。授权后约一分钟内自动开始同步。";
+      } else if (info.state === "error") {
+        msg = "同步出错：" + (info.error || "未知错误");
+      } else {
+        msg = "已保存，等待同步（最多约一分钟）…";
+      }
+    }
+    $("backup-dir-hint").textContent = msg;
+    $("backup-dir-hint").classList.toggle("warn", info.state === "unauthorized" || info.state === "error");
+  }
+
   function changePassword() {
     var a = $("pw1").value, b = $("pw2").value, btn = $("btn-password");
     if (a.length < 6) { toast("密码至少 6 位", true); return; }
@@ -403,6 +424,15 @@
       api("POST", "backups").then(function () { toast("已开始备份"); refreshAll(); }).catch(function (e) { toast(e.message, true); });
     };
     $("btn-password").onclick = changePassword;
+    $("btn-backup-dir").onclick = function () {
+      var self = this;
+      self.disabled = true;
+      api("POST", "backup/dir", { path: $("backup-dir").value }).then(function (info) {
+        renderBackupDir(info);
+        toast(info.state === "unauthorized" ? "已保存，请先在飞牛的应用设置里授权这个文件夹" : info.state === "error" ? info.error : "已保存");
+        setTimeout(refreshAll, 5000);
+      }).catch(function (e) { toast(e.message, true); }).then(function () { self.disabled = false; });
+    };
     $("btn-new-account").onclick = function () {
       openAccountForm("新建达芬奇账号", "创建后把账号和密码告诉成员，他们在达芬奇里用它登录。", { create: true });
     };

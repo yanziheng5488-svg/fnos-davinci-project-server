@@ -90,6 +90,17 @@
       </div>
     </div>
 
+
+    <div class="card">
+      <div class="label">备份同步到指定文件夹</div>
+      <div class="row">
+        <input id="backup-dir" placeholder="例如：/vol1/1000/达芬奇备份" autocomplete="off" spellcheck="false">
+        <button id="btn-backup-dir" class="primary">保存</button>
+      </div>
+      <div class="hint" id="backup-dir-hint" style="color: var(--muted); font-size: 12px; margin-top: 6px;">
+        填一个存储空间下文件夹的完整路径，最新的备份会自动复制到其中的「davinci-project-server」子目录。留空表示不复制。
+      </div>
+    </div>
   </section>
 
   <footer>数据存储在本机，页面通过飞牛统一网关访问</footer>
