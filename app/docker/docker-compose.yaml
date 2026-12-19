@@ -3,7 +3,12 @@ services:
     image: postgres:17
     container_name: davinci-project-server-db
     restart: unless-stopped
+    # 说明：达芬奇客户端固定连接 5432 端口，而飞牛系统自带的 PostgreSQL 已占用本机
+    # 127.0.0.1:5432，bridge 方式无法把 5432 发布到主机。因此数据库容器使用 host 网络，
+    # 但只监听 NAS 的局域网地址（见 db-entrypoint.sh），不监听回环地址和所有地址。
     network_mode: host
+    security_opt:
+      - no-new-privileges:true
     entrypoint: ["/bin/bash", "/run/davinci-app/db-entrypoint.sh"]
     environment:
       POSTGRES_USER: postgres
@@ -26,7 +31,8 @@ services:
     image: prodrigestivill/postgres-backup-local:17
     container_name: davinci-project-server-backup
     restart: unless-stopped
-    network_mode: host
+    networks:
+      - trim-default
     entrypoint: ["/bin/bash", "/run/davinci-app/backup-entrypoint.sh"]
     depends_on:
       db:
@@ -56,6 +62,8 @@ services:
     # 以应用专用账号运行（不是 root）：能写入的只有管理员在飞牛里授权给本应用的文件夹
     user: "${TRIM_UID}:${TRIM_GID}"
     command: ["python3", "/app/target/ui/server.py"]
+    networks:
+      - trim-default
     environment:
       TZ: ${TRIM_SYS_TIMEZONE}
       DAVINCI_CONF_DIR: /run/davinci-conf
@@ -75,3 +83,9 @@ services:
     depends_on:
       db:
         condition: service_healthy
+
+# 页面服务和备份服务复用飞牛提供的公共 bridge 网络，不新建网段
+networks:
+  trim-default:
+    external: true
+    name: trim-default

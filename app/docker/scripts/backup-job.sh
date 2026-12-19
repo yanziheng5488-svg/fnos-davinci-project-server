@@ -10,7 +10,9 @@ if [ -f "${CONF_DIR}/env" ]; then
     . "${CONF_DIR}/env"
 fi
 
-DB_IP="${DB_BIND_IP:-$(detect_lan_ip)}"
+# 数据库地址由数据库容器写入共享目录（它使用 host 网络，负责探测 NAS 的局域网地址）；
+# 本容器在 bridge 网络里，自己探测到的只是容器地址，不能使用
+DB_IP="${DB_BIND_IP:-$(cat "${DAVINCI_RUN_DIR:-/run/davinci-run}/bind_ip" 2>/dev/null)}"
 if [ -z "${DB_IP}" ]; then
     echo "[davinci-project-server backup] 错误：无法检测服务器局域网 IP"
     exit 1
