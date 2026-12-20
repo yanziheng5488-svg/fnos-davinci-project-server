@@ -31,8 +31,7 @@ services:
     image: prodrigestivill/postgres-backup-local:17
     container_name: davinci-project-server-backup
     restart: unless-stopped
-    networks:
-      - trim-default
+    network_mode: bridge
     entrypoint: ["/bin/bash", "/run/davinci-app/backup-entrypoint.sh"]
     depends_on:
       db:
@@ -62,8 +61,7 @@ services:
     # 以应用专用账号运行（不是 root）：能写入的只有管理员在飞牛里授权给本应用的文件夹
     user: "${TRIM_UID}:${TRIM_GID}"
     command: ["python3", "/app/target/ui/server.py"]
-    networks:
-      - trim-default
+    network_mode: bridge
     environment:
       TZ: ${TRIM_SYS_TIMEZONE}
       DAVINCI_CONF_DIR: /run/davinci-conf
@@ -84,8 +82,6 @@ services:
       db:
         condition: service_healthy
 
-# 页面服务和备份服务复用飞牛提供的公共 bridge 网络，不新建网段
-networks:
-  trim-default:
-    external: true
-    name: trim-default
+# 网络说明：页面服务和备份服务使用 Docker 内置的 bridge（network_mode: bridge）——
+# 应用不新建网段，也不依赖任何外部网络（内置 bridge 在每台 Docker 主机上都存在）。
+# 两个容器都通过共享目录和数据库的局域网地址通信，不依赖容器之间的域名解析。

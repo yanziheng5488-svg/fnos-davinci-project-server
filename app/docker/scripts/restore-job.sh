@@ -32,6 +32,9 @@ json_escape() { printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'; }
 set_status() {  # $1=state(running/ok/error) $2=message
     printf '{"state":"%s","message":"%s","time":%s}\n' "$1" "$(json_escape "$2")" "$(date +%s)" > "${STATUS}.tmp"
     mv -f "${STATUS}.tmp" "${STATUS}"
+    # 本任务以 root 运行，而管理页面以应用专用账号运行，并且要改写这个文件：
+    # 必须放开权限，否则第二次恢复会因“权限不足”而失败
+    chmod 666 "${STATUS}" 2>/dev/null
 }
 field() {  # $1=字段名；请求是页面后端写出的单行 JSON，值里不含引号
     local k="$1"
