@@ -4,8 +4,8 @@ display_name = 达芬奇项目服务器
 desc         = 为 DaVinci Resolve 提供网络项目库（Project Server）的管理应用。基于 PostgreSQL 17，多台达芬奇工作站可共用同一个项目库；数据库端口固定为 5432，只监听本机局域网 IP；内置每日自动备份，可把备份自动复制到指定的文件夹；提供飞牛内的管理页面，可管理项目库、浏览项目、下载备份；应用自带账号体系，成员用管理员分配的账号和密码登录达芬奇；可按项目库设置可访问的成员，也可禁止指定账号访问。v2.2.2 紧急修复了国内无法拉取镜像的问题，改用阿里云镜像；有问题联系 15366902445。
 source       = thirdparty
 platform     = all
-maintainer   = your-name
-distributor  = your-name
+maintainer   = 15366902445严子恒
+distributor  = 15366902445严子恒
 
 os_min_version = 1.2.1102
 
