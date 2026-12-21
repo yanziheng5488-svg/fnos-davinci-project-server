@@ -1,6 +1,9 @@
+# 镜像说明：三个镜像都是 Docker Hub 官方镜像的原样副本，存放在阿里云杭州的公开镜像仓库，
+# 不需要登录即可下载。这样做是因为部分网络环境下 Docker Hub 无法访问，会导致安装失败。
+# 镜像更新时需要重新推送对应的镜像。
 services:
   db:
-    image: postgres:17
+    image: crpi-fhv3bttc2arxiw40.cn-hangzhou.personal.cr.aliyuncs.com/davinci-project-server/postgres:17
     container_name: davinci-project-server-db
     restart: unless-stopped
     # 说明：达芬奇客户端固定连接 5432 端口，而飞牛系统自带的 PostgreSQL 已占用本机
@@ -28,7 +31,7 @@ services:
       start_period: 30s
 
   backup:
-    image: prodrigestivill/postgres-backup-local:17
+    image: crpi-fhv3bttc2arxiw40.cn-hangzhou.personal.cr.aliyuncs.com/davinci-project-server/postgres-backup-local:17
     container_name: davinci-project-server-backup
     restart: unless-stopped
     network_mode: bridge
@@ -55,7 +58,7 @@ services:
       - "${TRIM_APPDEST}/docker/scripts:/run/davinci-app:ro"
 
   ui:
-    image: python:3.12-slim
+    image: crpi-fhv3bttc2arxiw40.cn-hangzhou.personal.cr.aliyuncs.com/davinci-project-server/python:3.12-slim
     container_name: davinci-project-server-ui
     restart: unless-stopped
     # 以应用专用账号运行（不是 root）：能写入的只有管理员在飞牛里授权给本应用的文件夹
